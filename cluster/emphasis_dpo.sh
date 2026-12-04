@@ -10,6 +10,7 @@
 
 # Usage: sbatch thesis/cluster/emphasis_dpo.sh continue narrow_long 2700
 # Usage: sbatch thesis/cluster/emphasis_dpo.sh fresh wide_matched 900
+# Usage: sbatch thesis/cluster/emphasis_dpo.sh long six_voice_emphasis 13500
 set -euo pipefail
 umask 022
 nas=/nas/student/DavidFrank
@@ -18,15 +19,25 @@ python=$nas/envs/f5bw/bin/python
 root=$nas/f5tts/emphasis_runs_20261203
 bundle=$root/bundle
 trainer=$code/experiments/emphasis_dpo/train_dpo_markers.py
-[[ $# == 3 ]] || { echo "usage: emphasis_dpo.sh {continue|fresh} run_name target_update" >&2; exit 2; }
+[[ $# == 3 ]] || { echo "usage: emphasis_dpo.sh {continue|fresh|long} run_name target_update" >&2; exit 2; }
 mode=$1
 name=$2
 target=$3
 [[ $name =~ ^[[:alnum:]][[:alnum:]_-]*$ && $target =~ ^[1-9][0-9]{0,5}$ ]] || { echo "Invalid run name or target" >&2; exit 2; }
+stride=300
+extra=()
 case "$mode" in
     continue) pool=first; first=900; ((target > first)) || { echo "Continuation requires a target above 900" >&2; exit 2; } ;;
     fresh) pool=wide; first=0; ((target == 900)) || { echo "The matched wide fit is fixed at 900" >&2; exit 2; } ;;
-    *) echo "Use continue or fresh" >&2; exit 2 ;;
+    long)
+        pool=long; first=0; stride=1800
+        ((target == 13500)) || { echo "The long emphasis run is fixed at 13500 updates" >&2; exit 2; }
+        root=$nas/f5tts/emphasis_runs_long_20261204
+        bundle=$root/bundle
+        trainer=$code/experiments/emphasis_dpo/train_dpo_markers_long.py
+        extra=(--slot-draw all --pairs-per-step 20 --monitor-times 0.02,0.05,0.1,0.2,0.5,0.8 --val-max 4 --min-free-gb 15)
+        ;;
+    *) echo "Use continue, fresh or long" >&2; exit 2 ;;
 esac
 run=$root/runs/$name
 mkdir -p "$run" "$root/tmp" "$root/cache"
@@ -59,7 +70,7 @@ resume=()
 if [[ -s $run/state.pt ]]; then
     [[ -s $run/log.jsonl ]] || { echo "Missing log beside the restart state" >&2; exit 1; }
     resume=(--resume)
-elif [[ $mode == fresh && -f $run/log.jsonl && ! -e $run/state.pt ]]; then
+elif [[ ( $mode == fresh || $mode == long ) && -f $run/log.jsonl && ! -e $run/state.pt ]]; then
     # A preemption before the first durable state restarts the same seeded initialisation.
     if [[ -e $run/model_300.pt ]] || grep -Eq '"event": "(saved|resumed)"|"step": [1-9][0-9]{2,}' "$run/log.jsonl"; then
         echo "Training log reaches a durable update but state is missing" >&2; exit 1
@@ -81,10 +92,10 @@ export PYTORCH_CUDA_ALLOC_CONF=garbage_collection_threshold:0.8,max_split_size_m
 export XDG_CACHE_HOME="$root/cache" MPLCONFIGDIR="$root/cache/matplotlib" CUDA_CACHE_PATH="$root/cache/cuda"
 export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4
 saves=()
-for ((step=first+300; step<target; step+=300)); do saves+=("$step"); done
+for ((step=first+stride; step<target; step+=stride)); do saves+=("$step"); done
 saves+=("$target")
 save_list=$(IFS=,; echo "${saves[*]}")
-args=(--bundle "$bundle" --pool "$pool" --run "$run" --steps "$target" --save "$save_list" --state-every 100 "${resume[@]}")
+args=(--bundle "$bundle" --pool "$pool" --run "$run" --steps "$target" --save "$save_list" --state-every 100 "${extra[@]}" "${resume[@]}")
 date --iso-8601=seconds
 nvidia-smi --query-gpu=name,memory.total --format=csv
 CUDA_VISIBLE_DEVICES=-1 "$python" -B "$trainer" "${args[@]}" --check
