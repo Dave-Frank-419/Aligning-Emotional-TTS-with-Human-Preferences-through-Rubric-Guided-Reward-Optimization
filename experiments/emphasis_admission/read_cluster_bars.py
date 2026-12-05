@@ -8,6 +8,7 @@ import score_pool as op
 from grid_requests import CHAIN,INPUT_PIN,PARENT,selected
 
 import read_bars as rules
+import marked_word_range as word_range
 STAGES={"detector","whisper","wavlm","audiojev","acoustics"}
 def bound_panel(tables,source,parity_dir,state):
     seal=op.read(tables/"receipt.json");r=op.read(source/"render/run.json");c=op.read(source/"render/completed.json")
@@ -47,6 +48,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     for name in ("parent","state","registration","wide","parity","out"):p.add_argument("--"+name,type=Path,required=True)
     p.add_argument("--parity-decision",type=Path)
+    p.add_argument("--parent-words", type=Path, help="Separately unpacked parent's scores/words directory")
     a=p.parse_args()
     op.need(os.getenv("CUDA_VISIBLE_DEVICES")=="-1","Local reading is CPU-only")
     state=op.read(a.registration);stamps=[dict(checkpoint_sha256=PARENT,step=16000,pair_tables=None),state]
@@ -58,7 +60,18 @@ def main():
         subprocess.run([sys.executable,"-B",str(HERE/"read_cluster_return.py"),"--render",str(src/"render"),"--scores",str(src/"scores"),"--wide",str(a.wide),"--parity",str(a.parity),*(["--parity-decision",str(a.parity_decision)] if a.parity_decision else []),"--checkpoint-sha256",stamp["checkpoint_sha256"],"--out",str(folder)],check=True)
         panels.append(bound_panel(folder,src,a.parity,stamp))
     (p,sp,u),(b,sb,v)=panels;common(p,b,sp,sb)
-    result=rules.read_bars(u,v,rules.VOICES,b["draws"],rules.reference())
+    bounds,norms=word_range.reference_tables()
+    parent_words,pp=word_range.authenticated_words(
+        a.parent, a.parent_words or a.parent/"scores/words", a.wide, a.parity,
+        a.parity_decision, sp, u, bounds, norms)
+    state_words,ps=word_range.authenticated_words(
+        a.state, a.state/"scores/words", a.wide, a.parity,
+        a.parity_decision, sb, v, bounds, norms)
+    op.need(pp["release"]==ps["release"], "Different released parent and export word instruments")
+    reading=word_range.compare(parent_words,state_words)
+    reading.update(reader_sha256=op.sha(word_range.__file__), parent_source=pp, state_source=ps)
+    result=rules.read_bars(u,v,rules.VOICES,b["draws"],rules.reference(),word_range=reading)
+    result["marked_word_real_range"]=reading
     op.need(result["requests_per_role"]==180*len(b["draws"]),"Wrong final denominator")
     op.dump(a.out/"bars.json",dict(result=result,registered_state=op.sha(a.registration),parity_decision=op.sha(a.parity_decision) if a.parity_decision else None,comparison="cluster parent and preference state",draws=b["draws"],reader=op.sha(__file__),original_criteria=op.sha(rules.__file__),parents=[op.sha(a.out/name/"receipt.json") for name in ("parent","state")]))
 if __name__=="__main__":main()

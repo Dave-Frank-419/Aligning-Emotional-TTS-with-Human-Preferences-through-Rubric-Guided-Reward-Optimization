@@ -49,7 +49,7 @@ def block_interval(keys,differences):
     return dict(mean=mean(differences),low=float(low),high=float(high),requests=len(keys),blocks=len(by))
 
 
-def read_bars(parent,child,voices,offsets,refs,pseudo_guided=False):
+def read_bars(parent,child,voices,offsets,refs,pseudo_guided=False,*,word_range=None):
     roles=("alternate","usual","unmarked")
     slots=sorted({k[1] for k in parent})
     cells=[(v,s,e,d) for v in voices for s in slots for e in EMOTIONS for d in offsets]
@@ -112,7 +112,7 @@ def read_bars(parent,child,voices,offsets,refs,pseudo_guided=False):
                           emotion=all(guard[e]["both_delta"]>=-0.05-1e-12 for e in ("all","neutral")),
                           words=guard["all"]["wer_delta"]<=0.02+1e-12,
                           level=all(abs(guard[e]["level_delta"])<=1.0+1e-12 for e in EMOTIONS),
-                          real_range="author decision pending",brightness="reported only",
+                          real_range=word_range["passed"] if word_range is not None else None,brightness="reported only",
                           band_historical_signed=all(d["signed_excess_over_pitch_comparator"]<=2+1e-12 for t in bands.values() for d in t.values()),
                           band_absolute_sensitivity=all(d["absolute_distance_growth"]<=2+1e-12 for t in bands.values() for d in t.values()),
                           random_orientation="not run"))
