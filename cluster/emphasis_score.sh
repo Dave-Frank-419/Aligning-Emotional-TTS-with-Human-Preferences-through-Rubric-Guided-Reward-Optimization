@@ -3,7 +3,7 @@
 #SBATCH --time=10:00:00
 #SBATCH --partition=students
 #SBATCH --cpus-per-task=1
-#SBATCH --mem=32G
+#SBATCH --mem=6G
 #SBATCH --chdir=/data/chi-gpu1/ge96xah/f5tts
 #SBATCH --output=/nas/student/DavidFrank/f5tts/logs/%x_%j.out
 set -euo pipefail
@@ -30,6 +30,10 @@ case "$stage" in
    [[ $# == 2 ]] || exit 2
    instrument=render; program="$folder/render_export.py"; args=(--config "$config")
    if [[ "$stage" == check ]]; then export CUDA_VISIBLE_DEVICES=-1; args+=(--check); fi ;;
+ export-pack)
+   [[ $# == 2 ]] || exit 2
+   instrument=words; export CUDA_VISIBLE_DEVICES=-1
+   program="$folder/export_words.py"; args=(--config "$config" --pack) ;;
  pack-return)
    [[ $# == 2 ]] || exit 2
    instrument=replay; export CUDA_VISIBLE_DEVICES=-1
@@ -41,7 +45,12 @@ case "$stage" in
  *)
    [[ $# == 3 || $# == 5 ]] || { echo "CONFIG INSTRUMENT wide|long|export [SHARD COUNT]" >&2; exit 2; }
    instrument=$stage; program="$folder/pool_scores.py"
-   args=(--config "$config" --stage "$stage" --pool "$3" --shard "${4:-1}" --shards "${5:-1}") ;;
+   if [[ $stage == words && $3 == export ]]; then
+     [[ $# == 3 ]] || exit 2
+     program="$folder/export_words.py"; args=(--config "$config")
+   else
+     args=(--config "$config" --stage "$stage" --pool "$3" --shard "${4:-1}" --shards "${5:-1}")
+   fi ;;
 esac
 case "$instrument" in
   detector|whisper|wavlm|replay|render) environment=f5bw ;;
